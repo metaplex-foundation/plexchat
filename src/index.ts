@@ -1,4 +1,4 @@
-// Public entry point for @metaplex-agent/plexchat.
+// Public entry point for @metaplex-foundation/plexchat.
 //
 // This package runs in BOTH Node (agent servers) and the browser (chat UIs).
 // Do not introduce `node:*` imports or Buffer/Node-only globals here or in

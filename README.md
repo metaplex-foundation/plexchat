@@ -1,4 +1,4 @@
-# @metaplex-agent/plexchat
+# @metaplex-foundation/plexchat
 
 Shared WebSocket protocol types and SIWS (Sign-In With Solana) helpers for
 **PlexChat** — the wire contract spoken by [Metaplex Agent Registry][metaplex]
@@ -10,11 +10,11 @@ agent server and the chat client can't drift apart.
 ## Install
 
 ```bash
-pnpm add @metaplex-agent/plexchat
+pnpm add @metaplex-foundation/plexchat
 # or
-npm install @metaplex-agent/plexchat
+npm install @metaplex-foundation/plexchat
 # or
-yarn add @metaplex-agent/plexchat
+yarn add @metaplex-foundation/plexchat
 ```
 
 Requires Node.js 20+ on the server. The package is pure ESM and runs
@@ -33,7 +33,7 @@ import {
   type ClientMessage,
   type ServerMessage,
   type DebugMessage,
-} from '@metaplex-agent/plexchat';
+} from '@metaplex-foundation/plexchat';
 ```
 
 ### Protocol types
@@ -72,7 +72,7 @@ import {
   verifySiwsSignature,
   type ClientAuthResponse,
   type ServerAuthChallenge,
-} from '@metaplex-agent/plexchat';
+} from '@metaplex-foundation/plexchat';
 
 const challenge: Omit<ServerAuthChallenge, 'type'> = {
   agentName: 'MyAgent',
@@ -103,7 +103,7 @@ function verifyAuthResponse(msg: ClientAuthResponse): boolean {
 import {
   buildSiwsMessage,
   type ServerAuthChallenge,
-} from '@metaplex-agent/plexchat';
+} from '@metaplex-foundation/plexchat';
 
 function siwsBytesFor(challenge: ServerAuthChallenge): Uint8Array {
   const message = buildSiwsMessage({
