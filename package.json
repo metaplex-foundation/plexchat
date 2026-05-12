@@ -1,5 +1,5 @@
 {
-  "name": "@metaplex-agent/plexchat",
+  "name": "@metaplex-foundation/plexchat",
   "version": "0.1.0",
   "description": "PlexChat WebSocket protocol types and SIWS helpers shared by Metaplex Agent Registry agents and the chat UI",
   "license": "Apache-2.0",
