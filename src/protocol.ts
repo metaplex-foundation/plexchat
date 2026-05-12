@@ -1,0 +1,325 @@
+// ============================================================================
+// PlexChat WebSocket Protocol Types
+// ============================================================================
+//
+// The wire contract between a PlexChat agent server (Node) and its chat UI
+// (browser). These types are the single source of truth — both sides depend
+// on this package so a protocol change can't drift between them.
+//
+// Discriminated unions on `type` let consumers narrow with a single switch.
+
+// --- Shared scalars ---
+
+export type SiwsNetwork = 'solana-mainnet' | 'solana-devnet';
+export type AuthMode = 'owner' | 'allowlist' | 'open';
+
+// --- Client -> Server Messages ---
+
+export interface ClientAuthResponse {
+  type: 'auth_response';
+  publicKey: string;
+  signature: string; // base58 of the raw 64-byte Ed25519 signature
+  message: string; // exact canonical SIWS message that was signed
+}
+
+export interface ClientChatMessage {
+  type: 'message';
+  content: string;
+  sender_name?: string;
+}
+
+export interface ClientTransactionResult {
+  type: 'tx_result';
+  correlationId: string;
+  signature: string;
+}
+
+export interface ClientTransactionError {
+  type: 'tx_error';
+  correlationId: string;
+  reason: string;
+}
+
+// --- Owner-only allowlist admin ---
+//
+// Operators running an agent in `allowlist` auth mode otherwise have to
+// hand-edit `wallets.allowlist.json` to grant access. These messages let
+// the on-chain owner manage the list from the chat UI. All three are gated
+// server-side by `isOwnerVerified` — non-owner clients receive an
+// `allowlist_error: not_authorized` reply instead of a state update.
+
+/** Request a snapshot of the current allowlist (file ∪ env, deduped). */
+export interface ClientAllowlistList {
+  type: 'allowlist_list';
+}
+
+/** Add a base58 pubkey to the allowlist file. Idempotent. */
+export interface ClientAllowlistAdd {
+  type: 'allowlist_add';
+  pubkey: string;
+}
+
+/** Remove a base58 pubkey from the allowlist file. Idempotent. */
+export interface ClientAllowlistRemove {
+  type: 'allowlist_remove';
+  pubkey: string;
+}
+
+export type ClientMessage =
+  | ClientAuthResponse
+  | ClientChatMessage
+  | ClientTransactionResult
+  | ClientTransactionError
+  | ClientAllowlistList
+  | ClientAllowlistAdd
+  | ClientAllowlistRemove;
+
+// --- Server -> Client Messages ---
+
+export interface ServerConnected {
+  type: 'connected';
+  jid: string;
+}
+
+export interface ServerChatMessage {
+  type: 'message';
+  content: string;
+  sender: string;
+}
+
+export interface ServerTyping {
+  type: 'typing';
+  isTyping: boolean;
+}
+
+export interface ServerTransaction {
+  type: 'transaction';
+  transaction: string; // base64-encoded serialized Solana transaction
+  correlationId: string; // server-assigned, echoed in tx_result/tx_error
+  message?: string;
+  index?: number;
+  total?: number;
+  feeSol?: number; // pre-computed fee included in this tx (public mode)
+}
+
+export interface ServerAuthChallenge {
+  type: 'auth_challenge';
+  nonce: string;
+  issuedAt: string;
+  expiresAt: string;
+  agentName: string;
+  agentAsset: string | null;
+  network: SiwsNetwork;
+  authMode: AuthMode;
+}
+
+export interface ServerAuthenticated {
+  type: 'authenticated';
+  walletAddress: string;
+  isOwner: boolean;
+  sessionId: string;
+}
+
+export type ServerAuthErrorCode =
+  | 'nonce_expired'
+  | 'nonce_invalid'
+  | 'message_mismatch'
+  | 'signature_invalid'
+  | 'not_authorized'
+  | 'auth_timeout'
+  // Client-synthesized: the wallet refused to sign or the adapter rejected.
+  | 'user_rejected'
+  // Client-synthesized: connected wallet doesn't expose signMessage.
+  | 'wallet_unsupported'
+  // Catch-all for server-side closes that didn't include an auth_error frame.
+  | 'unauthorized';
+
+export interface ServerAuthError {
+  type: 'auth_error';
+  code: ServerAuthErrorCode;
+  message: string;
+}
+
+/**
+ * Coded reasons for the generic `error` frame. Extending this union is a
+ * minor version bump; renaming or removing a code is a major bump.
+ */
+export type ServerErrorCode =
+  // --- Wire/framing failures ---
+  | 'INVALID_JSON'
+  | 'INVALID_SHAPE'
+  | 'UNKNOWN_TYPE'
+  | 'INVALID_MODE'
+  // --- Transaction correlation failures ---
+  | 'MISSING_CORRELATION'
+  | 'UNKNOWN_CORRELATION'
+  | 'INVALID_SIGNATURE'
+  | 'BAD_SIGNATURE'
+  | 'SIGNATURE_REQUIRED'
+  // --- Auth/ownership failures (generic frame, not auth_error) ---
+  | 'NO_CHALLENGE'
+  | 'NO_OWNER'
+  | 'NOT_OWNER'
+  | 'INVALID_ADDRESS'
+  // --- Runtime/budget failures ---
+  | 'RATE_LIMIT'
+  | 'BUDGET_EXCEEDED'
+  | 'CHARACTER_LOAD_FAILED';
+
+export interface ServerError {
+  type: 'error';
+  error: string;
+  code?: ServerErrorCode;
+}
+
+/**
+ * Snapshot of the current allowlist (file ∪ env, deduped). Sent in response
+ * to `allowlist_list` and after successful add/remove. Echoed `filePath`
+ * lets the UI show which file the operator should hand-edit if they prefer
+ * to bypass the admin (defaults to `wallets.allowlist.json`).
+ */
+export interface ServerAllowlistState {
+  type: 'allowlist_state';
+  /** File-managed wallets (the editable portion). May include the owner — owner is also always implicitly allowed. */
+  wallets: string[];
+  /** Absolute path to the JSON file the server is mutating. */
+  filePath: string;
+  /** Wallets supplied via the WALLET_ALLOWLIST env var — read-only from the UI. */
+  envWallets: string[];
+}
+
+export type ServerAllowlistErrorCode =
+  | 'not_authorized'
+  | 'bad_pubkey'
+  | 'wrong_auth_mode'
+  | 'file_write_failed'
+  | 'env_only'
+  | 'internal'
+  // Client-synthesized only — the hook surfaces this when an add/remove is
+  // attempted while the socket is closed or the session isn't authenticated,
+  // so the action fails fast instead of silently queuing. The server never
+  // emits this code.
+  | 'not_connected';
+
+/**
+ * Targeted error for the allowlist admin protocol. Distinct from the
+ * generic `error` shape so the UI can surface it next to the admin panel
+ * rather than as a chat-level error.
+ */
+export interface ServerAllowlistError {
+  type: 'allowlist_error';
+  /**
+   * Coded reason. Only `not_authorized` and `bad_pubkey` are user-visible
+   * recovery cases; the others map to "something is broken on the server".
+   */
+  code: ServerAllowlistErrorCode;
+  message: string;
+}
+
+// --- Debug Events (Server -> Client) ---
+
+/**
+ * Reason a generation step or whole generation stopped. Covers the native
+ * Vercel AI SDK finish reasons plus the server-synthesized terminal states
+ * (`budget_exceeded`, `aborted`) that PlexChat agents emit on their own.
+ */
+export type DebugFinishReason =
+  | 'stop'
+  | 'length'
+  | 'content-filter'
+  | 'tool-calls'
+  | 'error'
+  | 'other'
+  | 'unknown'
+  | 'aborted'
+  | 'budget_exceeded';
+
+export interface DebugStepStart {
+  type: 'debug:step_start';
+  step: number;
+  stepType: 'initial' | 'tool-result' | 'continue';
+}
+
+export interface DebugToolCall {
+  type: 'debug:tool_call';
+  step: number;
+  toolCallId: string;
+  toolName: string;
+  args: Record<string, unknown>;
+}
+
+export interface DebugToolResult {
+  type: 'debug:tool_result';
+  step: number;
+  toolCallId: string;
+  toolName: string;
+  result: unknown;
+  isError: boolean;
+  durationMs: number;
+}
+
+export interface DebugTextDelta {
+  type: 'debug:text_delta';
+  step: number;
+  delta: string;
+}
+
+export interface DebugStepComplete {
+  type: 'debug:step_complete';
+  step: number;
+  finishReason: DebugFinishReason;
+  usage: {
+    inputTokens: number;
+    outputTokens: number;
+    reasoningTokens?: number;
+    cachedInputTokens?: number;
+  };
+  durationMs: number;
+}
+
+export interface DebugGenerationComplete {
+  type: 'debug:generation_complete';
+  totalSteps: number;
+  totalUsage: {
+    inputTokens: number;
+    outputTokens: number;
+    reasoningTokens?: number;
+    cachedInputTokens?: number;
+  };
+  totalDurationMs: number;
+  traceId?: string;
+  finishReason: DebugFinishReason;
+}
+
+export interface DebugContext {
+  type: 'debug:context';
+  agentMode: string;
+  model: string;
+  assistantName: string;
+  walletAddress: string | null;
+  connectedClients: number;
+  conversationLength: number;
+  tools: string[];
+}
+
+export type DebugMessage =
+  | DebugStepStart
+  | DebugToolCall
+  | DebugToolResult
+  | DebugTextDelta
+  | DebugStepComplete
+  | DebugGenerationComplete
+  | DebugContext;
+
+export type ServerMessage =
+  | ServerConnected
+  | ServerAuthChallenge
+  | ServerAuthenticated
+  | ServerAuthError
+  | ServerChatMessage
+  | ServerTyping
+  | ServerTransaction
+  | ServerError
+  | ServerAllowlistState
+  | ServerAllowlistError
+  | DebugMessage;
