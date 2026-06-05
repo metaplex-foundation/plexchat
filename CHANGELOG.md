@@ -29,3 +29,4 @@ semver.
 - All v1 frames remain on the wire unchanged. v2 servers emit the new
   streaming frames in addition to (not in place of) the existing
   `message` frame, so v1 clients keep working without modification.
+- SIWS helpers unchanged for v2 (audited).
