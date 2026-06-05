@@ -302,6 +302,69 @@ export interface DebugContext {
   tools: string[];
 }
 
+/**
+ * A single payment / charge / balance event the agent or its delegated
+ * services want to surface to the chat UI for debugging. The UI groups
+ * these in a dedicated "Ledger" tab so an operator can watch fund flows
+ * (x402 settlements, delegate-pay charges, user-signed transfers, etc.)
+ * in real time.
+ *
+ * Servers MAY emit any subset of these `kind`s; the UI renders unknown
+ * kinds in a generic row with `label` only.
+ */
+export interface DebugLedgerEntry {
+  type: 'debug:ledger';
+  /**
+   * Categorization for grouping/filtering. Free-form so a fork can add
+   * new kinds without a protocol bump, but the chat UI specifically
+   * styles these:
+   *   - `x402-paid`            — caller settled an x402 invoice
+   *   - `x402-received`        — server accepted an x402 settlement (resource side)
+   *   - `delegate-charge`      — server pulled funds via Execute hook
+   *   - `delegate-onboard`     — execution-delegate record created on-chain
+   *   - `user-tx-signed`       — connected wallet signed a tool-emitted tx
+   *   - `fund`                 — explicit treasury move (operator funding)
+   *   - `balance`              — periodic balance snapshot (no tx)
+   *   - `note`                 — free-form log line (no money movement)
+   */
+  kind: string;
+  /**
+   * What the spend was *for*, orthogonal to the payment mechanism in
+   * `kind`. Free-form so forks can add categories without a protocol
+   * bump, but the chat UI specifically styles these:
+   *   - `inference`            — LLM completion / embeddings / generation
+   *   - `rpc`                  — Solana RPC call (sendTransaction, account read, etc.)
+   *   - `tool`                 — generic priced tool invocation
+   *   - `storage`              — file / data storage
+   *   - `compute`              — non-LLM compute / processing
+   *   - `onboarding`           — delegate / account setup costs
+   *   - `other`                — anything else
+   *
+   * Optional — if omitted, the UI shows only the `kind` badge.
+   */
+  purpose?: string | null;
+  /** Short human label, e.g. "x402 chat.completion settlement". */
+  label: string;
+  /** Source address (base58 pubkey) if money moved, else null. */
+  from?: string | null;
+  /** Destination address (base58 pubkey) if money moved, else null. */
+  to?: string | null;
+  /** Movement amount in the unit's smallest denomination, as a decimal string. */
+  amount?: string | null;
+  /** Unit string, e.g. "SOL", "lamports", "USDC", "USD". */
+  unit?: string | null;
+  /** Display amount (already converted, e.g. "0.001 SOL"). Optional UI hint. */
+  amountDisplay?: string | null;
+  /** On-chain tx signature (base58) if any. */
+  signature?: string | null;
+  /** Solana cluster the signature is on, e.g. "devnet" / "mainnet-beta". Helps the UI build explorer URLs. */
+  cluster?: 'devnet' | 'mainnet-beta' | 'testnet' | null;
+  /** ISO-8601 wall-clock timestamp. */
+  ts: string;
+  /** Optional structured detail for the row's expanded view. */
+  detail?: Record<string, unknown> | null;
+}
+
 export type DebugMessage =
   | DebugStepStart
   | DebugToolCall
@@ -309,7 +372,8 @@ export type DebugMessage =
   | DebugTextDelta
   | DebugStepComplete
   | DebugGenerationComplete
-  | DebugContext;
+  | DebugContext
+  | DebugLedgerEntry;
 
 export type ServerMessage =
   | ServerConnected
