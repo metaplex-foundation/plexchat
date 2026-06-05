@@ -44,6 +44,7 @@ function debugMessageType(msg: DebugMessage): DebugMessage['type'] {
     case 'debug:step_complete':
     case 'debug:generation_complete':
     case 'debug:context':
+    case 'debug:ledger':
       return msg.type;
     default:
       return assertNever(msg);
@@ -70,6 +71,7 @@ function serverMessageType(msg: ServerMessage): ServerMessage['type'] {
     case 'debug:step_complete':
     case 'debug:generation_complete':
     case 'debug:context':
+    case 'debug:ledger':
       return debugMessageType(msg);
     default:
       return assertNever(msg);
