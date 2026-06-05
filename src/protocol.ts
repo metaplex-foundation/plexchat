@@ -375,6 +375,91 @@ export type DebugMessage =
   | DebugContext
   | DebugLedgerEntry;
 
+// ============================================================================
+// v2 Streaming Event Variants
+// ============================================================================
+//
+// v2 introduces incremental streaming frames so the chat UI can render an
+// assistant message as it is produced rather than waiting for the terminal
+// `message` frame. Each event carries an `id` that correlates events
+// belonging to one assistant message — this `id` MUST match the `messageId`
+// the server emits in the existing `message` frame for the same turn so
+// downstream consumers can merge the streamed deltas into the final message
+// record.
+//
+// Ordering rules (enforced by convention, not by the type system):
+//   - All `text_delta` events for an `id` MUST precede the `finish` for
+//     that `id`.
+//   - A `tool_call` for an `id` MUST precede its matching `tool_result`
+//     (same `id`, same `name`).
+//   - The legacy `message` frame is still emitted on completion alongside
+//     `finish` for that `id` so v1 clients keep working unchanged.
+
+/** Incremental token of assistant text for the message `id`. */
+export interface ServerTextDelta {
+  type: 'text_delta';
+  id: string;
+  delta: string;
+}
+
+/** Assistant invoked a tool while producing message `id`. */
+export interface ServerToolCall {
+  type: 'tool_call';
+  id: string;
+  name: string;
+  args: unknown;
+}
+
+/** Result of the tool invocation correlated by `id` + `name`. */
+export interface ServerToolResult {
+  type: 'tool_result';
+  id: string;
+  name: string;
+  result: unknown;
+}
+
+/** Terminal event for the streamed message `id`. */
+export interface ServerFinish {
+  type: 'finish';
+  id: string;
+  reason: 'stop' | 'length' | 'tool_calls' | 'error';
+}
+
+export type ServerStreamingEvent =
+  | ServerTextDelta
+  | ServerToolCall
+  | ServerToolResult
+  | ServerFinish;
+
+// ============================================================================
+// v2 Managed Authentication Envelope
+// ============================================================================
+
+/**
+ * Opaque SIWS proof carried inside a `ManagedAuthEnvelope`. The managed
+ * auth runtime mints the JWT (and verifies the proof) so clients treat
+ * this as a black box — they pass it through unchanged.
+ */
+export interface SiwsProof {
+  wallet: string;
+  message: string;
+  signatureBase58: string;
+}
+
+/**
+ * v2 managed-auth envelope. Issued by the managed auth runtime and presented
+ * by the client in place of (or alongside) a raw SIWS `auth_response`. The
+ * `siwsProof` is optional and opaque to clients — only the runtime that
+ * minted the envelope inspects it.
+ */
+export interface ManagedAuthEnvelope {
+  kind: 'managed';
+  token: string; // JWT
+  userId: string;
+  runtimeId: string;
+  siwsProof?: SiwsProof;
+}
+
 export type ServerMessage =
   | ServerConnected
   | ServerAuthChallenge
@@ -386,4 +471,5 @@ export type ServerMessage =
   | ServerError
   | ServerAllowlistState
   | ServerAllowlistError
+  | ServerStreamingEvent
   | DebugMessage;

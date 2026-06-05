@@ -64,6 +64,11 @@ function serverMessageType(msg: ServerMessage): ServerMessage['type'] {
     case 'allowlist_state':
     case 'allowlist_error':
       return msg.type;
+    case 'text_delta':
+    case 'tool_call':
+    case 'tool_result':
+    case 'finish':
+      return msg.type;
     case 'debug:step_start':
     case 'debug:tool_call':
     case 'debug:tool_result':
